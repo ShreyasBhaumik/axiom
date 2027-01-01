@@ -7,7 +7,6 @@ import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 from scipy import stats
 from sklearn.linear_model import LogisticRegression, LinearRegression
 from sklearn.metrics import (
@@ -120,7 +119,6 @@ def dataset_preview(dataset_id: str, limit: int = 100):
     }
 
 
-<<<<<<< HEAD
 class CorrelationRequest(BaseModel):
     columns: list[str] = Field(min_length=2)
     method: str = "pearson"
@@ -129,7 +127,6 @@ class CorrelationRequest(BaseModel):
 class WelchRequest(BaseModel):
     outcome: str
     group: str
-=======
 @app.get("/api/datasets")
 def list_datasets():
     return [
@@ -150,13 +147,11 @@ def delete_dataset(dataset_id: str):
     DATASETS.pop(dataset_id)
     DATASET_NAMES.pop(dataset_id, None)
     return {"dataset_id": dataset_id, "deleted": True}
->>>>>>> a5fa237 (Improve AXIOM workstation CSS and responsive layout)
 
 
 def get_dataset(dataset_id: str) -> pd.DataFrame:
     frame = DATASETS.get(dataset_id)
     if frame is None:
-<<<<<<< HEAD
         raise HTTPException(status_code=404, detail="Dataset not found. Import the dataset again.")
     return frame
 
@@ -207,10 +202,7 @@ def dataset_welch(dataset_id: str, request: WelchRequest):
         "t_statistic": float(result.statistic),
         "p_value": float(result.pvalue),
         "test": "Welch's independent two-sample t-test",
-=======
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
-    return frame
-
+    }
 
 @app.get("/api/datasets/{dataset_id}/statistics")
 def descriptive_statistics(dataset_id: str):
@@ -393,5 +385,4 @@ def create_analysis_plan(request: PlanRequest):
             "Validate with hold-out data and report uncertainty and limitations.",
         ],
         "note": "Transparent local planning; no external AI model is used.",
->>>>>>> a5fa237 (Improve AXIOM workstation CSS and responsive layout)
     }

@@ -7,6 +7,19 @@ import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
+from scipy import stats
+from sklearn.linear_model import LogisticRegression, LinearRegression
+from sklearn.metrics import (
+    accuracy_score,
+    mean_absolute_error,
+    r2_score,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.impute import SimpleImputer
+import numpy as np
 
 app = FastAPI(title="AXIOM computation API", version="0.1.0")
 app.add_middleware(
@@ -19,11 +32,12 @@ app.add_middleware(
 
 # Prototype storage: datasets live in memory and are cleared when the API restarts.
 DATASETS: dict[str, pd.DataFrame] = {}
+DATASET_NAMES: dict[str, str] = {}
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "axiom-api", "version": "0.1.0"}
+    return {"status": "ok", "service": "axiom-api", "version": "0.2.0"}
 
 
 @app.post("/api/datasets")
@@ -45,6 +59,7 @@ async def upload_dataset(file: UploadFile = File(...)):
 
     dataset_id = str(uuid4())
     DATASETS[dataset_id] = frame
+    DATASET_NAMES[dataset_id] = name
     return {
         "dataset_id": dataset_id,
         "name": name,
@@ -112,6 +127,26 @@ class CorrelationRequest(BaseModel):
 class WelchRequest(BaseModel):
     outcome: str
     group: str
+@app.get("/api/datasets")
+def list_datasets():
+    return [
+        {
+            "dataset_id": dataset_id,
+            "name": DATASET_NAMES.get(dataset_id, "dataset"),
+            "rows": int(frame.shape[0]),
+            "columns": int(frame.shape[1]),
+        }
+        for dataset_id, frame in DATASETS.items()
+    ]
+
+
+@app.delete("/api/datasets/{dataset_id}")
+def delete_dataset(dataset_id: str):
+    if dataset_id not in DATASETS:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    DATASETS.pop(dataset_id)
+    DATASET_NAMES.pop(dataset_id, None)
+    return {"dataset_id": dataset_id, "deleted": True}
 
 
 def get_dataset(dataset_id: str) -> pd.DataFrame:
@@ -167,4 +202,187 @@ def dataset_welch(dataset_id: str, request: WelchRequest):
         "t_statistic": float(result.statistic),
         "p_value": float(result.pvalue),
         "test": "Welch's independent two-sample t-test",
+    }
+
+@app.get("/api/datasets/{dataset_id}/statistics")
+def descriptive_statistics(dataset_id: str):
+    frame = get_dataset(dataset_id)
+    numeric = frame.select_dtypes(include=[np.number])
+    if numeric.shape[1] == 0:
+        return {"columns": [], "warning": "No numeric columns found."}
+
+    summary = []
+    for name in numeric.columns:
+        series = numeric[name].dropna()
+        if series.empty:
+            summary.append({"name": str(name), "count": 0})
+            continue
+        summary.append({
+            "name": str(name),
+            "count": int(series.count()),
+            "mean": float(series.mean()),
+            "median": float(series.median()),
+            "std": float(series.std(ddof=1)) if len(series) > 1 else 0.0,
+            "min": float(series.min()),
+            "q1": float(series.quantile(0.25)),
+            "q3": float(series.quantile(0.75)),
+            "max": float(series.max()),
+            "skew": float(series.skew()),
+        })
+    return {"columns": summary}
+
+
+@app.get("/api/datasets/{dataset_id}/correlation")
+def correlation_matrix(dataset_id: str, method: str = "pearson"):
+    frame = get_dataset(dataset_id)
+    numeric = frame.select_dtypes(include=[np.number])
+    if numeric.shape[1] == 0:
+        return {"columns": [], "matrix": []}
+    if method not in {"pearson", "spearman"}:
+        raise HTTPException(status_code=400, detail="Method must be pearson or spearman.")
+    matrix = numeric.corr(method=method).replace([np.inf, -np.inf], np.nan).fillna(0)
+    columns = [str(column) for column in matrix.columns]
+    rows = [
+        {
+            "name": str(name),
+            **{str(column): float(matrix.loc[name, column]) for column in matrix.columns},
+        }
+        for name in matrix.index
+    ]
+    return {"method": method, "columns": columns, "matrix": rows}
+
+
+class HypothesisRequest(BaseModel):
+    column: str
+    group_column: str | None = None
+    test: str = "ttest"
+    population_mean: float | None = None
+
+
+@app.post("/api/datasets/{dataset_id}/hypothesis-test")
+def hypothesis_test(dataset_id: str, request: HypothesisRequest):
+    frame = get_dataset(dataset_id)
+    if request.column not in frame.columns:
+        raise HTTPException(status_code=404, detail="Column not found.")
+    values = pd.to_numeric(frame[request.column], errors="coerce").dropna()
+    if len(values) < 2:
+        raise HTTPException(status_code=400, detail="At least two numeric observations are required.")
+
+    if request.group_column:
+        if request.group_column not in frame.columns:
+            raise HTTPException(status_code=404, detail="Group column not found.")
+        work = pd.DataFrame({
+            "value": pd.to_numeric(frame[request.column], errors="coerce"),
+            "group": frame[request.group_column].astype(str),
+        }).dropna()
+        groups = [group["value"].to_numpy() for _, group in work.groupby("group")]
+        if len(groups) != 2:
+            raise HTTPException(status_code=400, detail="Independent t-test requires exactly two non-empty groups.")
+        result = stats.ttest_ind(groups[0], groups[1], equal_var=False)
+        test_name = "Welch independent t-test"
+    else:
+        result = stats.ttest_1samp(values, request.population_mean if request.population_mean is not None else 0)
+        test_name = "One-sample t-test"
+
+    return {
+        "test": test_name,
+        "statistic": float(result.statistic),
+        "p_value": float(result.pvalue),
+        "significant_at_0_05": bool(result.pvalue < 0.05),
+        "observations": int(len(values)),
+    }
+
+
+class TrainRequest(BaseModel):
+    target: str
+    task: str = "auto"
+    test_size: float = Field(default=0.2, ge=0.1, le=0.5)
+
+
+@app.post("/api/datasets/{dataset_id}/train")
+def train_model(dataset_id: str, request: TrainRequest):
+    frame = get_dataset(dataset_id)
+    if request.target not in frame.columns:
+        raise HTTPException(status_code=404, detail="Target column not found.")
+    if frame.shape[0] < 10:
+        raise HTTPException(status_code=400, detail="At least 10 rows are required for training.")
+
+    y = frame[request.target].dropna()
+    x = frame.loc[y.index].drop(columns=[request.target])
+    if x.shape[1] == 0:
+        raise HTTPException(status_code=400, detail="Add at least one feature column.")
+
+    unique_count = int(y.nunique(dropna=True))
+    classification = request.task == "classification" or (
+        request.task == "auto" and unique_count <= max(20, frame.shape[0] // 20)
+    )
+    try:
+        train_x, test_x, train_y, test_y = train_test_split(
+            x, y, test_size=request.test_size, random_state=42,
+            stratify=y if classification and y.nunique() > 1 else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Could not split dataset: {exc}") from exc
+
+    categorical = train_x.select_dtypes(include=["object", "category", "bool"]).columns.tolist()
+    numeric = [column for column in train_x.columns if column not in categorical]
+    numeric_pipe = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+    ])
+    categorical_pipe = Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("encoder", OneHotEncoder(handle_unknown="ignore")),
+    ])
+    preprocessing = ColumnTransformer([
+        ("numeric", numeric_pipe, numeric),
+        ("categorical", categorical_pipe, categorical),
+    ])
+
+    model = LogisticRegression(max_iter=1000) if classification else LinearRegression()
+    pipeline = Pipeline([("preprocessing", preprocessing), ("model", model)])
+    try:
+        pipeline.fit(train_x, train_y)
+        predictions = pipeline.predict(test_x)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Model training failed: {exc}") from exc
+
+    if classification:
+        metrics = {
+            "accuracy": float(accuracy_score(test_y, predictions)),
+        }
+    else:
+        metrics = {
+            "r2": float(r2_score(test_y, predictions)),
+            "mean_absolute_error": float(mean_absolute_error(test_y, predictions)),
+        }
+    return {
+        "task": "classification" if classification else "regression",
+        "target": request.target,
+        "features": [str(column) for column in x.columns],
+        "train_rows": int(len(train_x)),
+        "test_rows": int(len(test_x)),
+        "metrics": metrics,
+    }
+
+
+class PlanRequest(BaseModel):
+    question: str
+
+
+@app.post("/api/plan")
+def create_analysis_plan(request: PlanRequest):
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+    return {
+        "question": question,
+        "plan": [
+            "Define the outcome, population, variables, and expected effect.",
+            "Clean missing values and inspect data quality and outliers.",
+            "Run descriptive statistics and distribution diagnostics.",
+            "Select assumptions and a model appropriate to the measurement types.",
+            "Validate with hold-out data and report uncertainty and limitations.",
+        ],
+        "note": "Transparent local planning; no external AI model is used.",
     }

@@ -36,16 +36,22 @@ Open port **5173** from the Codespaces Ports panel. The frontend sends API reque
 ## API endpoints
 
 - `GET /api/health` — service health check.
+- `GET /api/datasets` — list uploaded datasets.
 - `POST /api/datasets` — upload a CSV or Excel dataset and receive a preview and profile.
+- `DELETE /api/datasets/{dataset_id}` — remove an uploaded dataset.
 - `GET /api/datasets/{dataset_id}/profile` — retrieve dataset quality and schema information.
 - `GET /api/datasets/{dataset_id}/preview?limit=100` — retrieve a tabular preview.
+- `GET /api/datasets/{dataset_id}/statistics` — descriptive numeric statistics.
+- `GET /api/datasets/{dataset_id}/correlation?method=pearson` — correlation matrix.
+- `POST /api/datasets/{dataset_id}/hypothesis-test` — one-sample or two-group t-test.
+- `POST /api/datasets/{dataset_id}/train` — deterministic classification or regression model validation.
+- `POST /api/plan` — transparent local research-plan generation.
 
 ## Current limitations
 
 - Dataset storage is in memory and is cleared when the API restarts.
-- Dataset uploads are currently handled by the Data Explorer; broader analysis modules are not yet connected to the API.
-- The API is a development prototype. It does not yet provide authentication, persistent storage, job scheduling or production security controls.
-- Ask AXIOM is not yet connected to a language model.
+- Authentication, multi-user project storage, workflow scheduling and deployment controls remain future production work.
+- Ask AXIOM uses a transparent local planning method rather than an external language model.
 - The existing Streamlit application remains available as the original AXIOM 0.1 prototype.
 
 ## Next milestones

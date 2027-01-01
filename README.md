@@ -1,41 +1,57 @@
-# AXIOM 0.1 — Universal Data Science
+# AXIOM — Universal Data Science Workstation
 
-A no-code-first data science prototype built with Streamlit.
+AXIOM is a no-code-first scientific computing environment. The current prototype combines a React workstation interface with a Python analytical service.
 
-## Features
-- CSV and Excel import
-- Dataset overview, missingness and duplicate checks
-- Natural-language intent routing for common exploratory tasks
-- Interactive scatter, histogram, box, line and bar charts
-- Descriptive statistics, correlations and Welch's two-sample t-test
-- Baseline regression and classification models
-- CSV export
+## Architecture
 
-## Run locally
-1. Install Python 3.10 or newer.
-2. Open a terminal in this folder.
-3. Create and activate a virtual environment (recommended).
-4. Install dependencies:
+- **Frontend:** React 18 + Vite. Provides the workstation interface and dataset exploration.
+- **Backend:** FastAPI + pandas. Handles dataset ingestion, profiling and preview operations.
+- **Analytical foundation:** NumPy, SciPy, scikit-learn and Plotly are retained for the existing Python analysis prototype and future computation services.
 
-   `pip install -r requirements.txt`
+The frontend communicates with the Python service through the `/api` route. Vite proxies these requests to `http://127.0.0.1:8000` during development.
 
-5. Launch:
+## Run in GitHub Codespaces
 
-   `streamlit run app.py`
+Open two terminals in the repository root.
 
-The app opens in your browser, normally at `http://localhost:8501`.
+### Terminal 1 — Python API
 
-## Important prototype limitations
-- The "Ask AXIOM" panel uses a transparent keyword-based intent router, not a connected LLM.
-- Model selection is a basic baseline, not a full AutoML system.
-- Statistical results require domain knowledge and assumption checks.
-- No data is intentionally sent to a remote service by this application; execution is local when run locally.
-- This is an early prototype, not validated clinical, financial or safety-critical software.
+```bash
+cd /workspaces/axiom
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload
+```
 
-## Next development milestones
-1. Persistent projects and reusable workflows.
-2. More statistical tests and diagnostics.
-3. Better method recommendation with explicit assumptions.
-4. Causal inference, time-series and scientific simulation modules.
-5. Optional, user-controlled AI integration.
-6. Desktop packaging and plugin API.
+### Terminal 2 — React workstation
+
+```bash
+cd /workspaces/axiom/frontend
+npm install
+npm run dev -- --host 0.0.0.0
+```
+
+Open port **5173** from the Codespaces Ports panel. The frontend sends API requests through the Vite proxy to port **8000**.
+
+## API endpoints
+
+- `GET /api/health` — service health check.
+- `POST /api/datasets` — upload a CSV or Excel dataset and receive a preview and profile.
+- `GET /api/datasets/{dataset_id}/profile` — retrieve dataset quality and schema information.
+- `GET /api/datasets/{dataset_id}/preview?limit=100` — retrieve a tabular preview.
+
+## Current limitations
+
+- Dataset storage is in memory and is cleared when the API restarts.
+- Dataset uploads are currently handled by the Data Explorer; broader analysis modules are not yet connected to the API.
+- The API is a development prototype. It does not yet provide authentication, persistent storage, job scheduling or production security controls.
+- Ask AXIOM is not yet connected to a language model.
+- The existing Streamlit application remains available as the original AXIOM 0.1 prototype.
+
+## Next milestones
+
+1. Connect descriptive statistics, correlation and hypothesis tests to API endpoints.
+2. Add dataset persistence and project/session management.
+3. Build executable workflows and numerical experiment services.
+4. Add model training and validation endpoints.
+5. Introduce optional, user-controlled AI assistance with transparent method selection and assumptions.

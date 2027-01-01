@@ -50,10 +50,15 @@ async def upload_dataset(file: UploadFile = File(...)):
         "rows": int(frame.shape[0]),
         "columns": int(frame.shape[1]),
         "column_names": [str(c) for c in frame.columns],
-        "preview": frame.head(100).where(pd.notna(frame.head(100)), None).to_dict(orient="records"),
+        "preview": records_for(frame, 100),
         "profile": profile_frame(frame),
     }
 
+
+def records_for(frame: pd.DataFrame, limit: int):
+    clean = frame.head(limit).astype(object).where(pd.notna(frame.head(limit)), None)
+    clean = clean.map(lambda value: value.isoformat() if hasattr(value, "isoformat") else value)
+    return clean.to_dict(orient="records")
 
 def profile_frame(frame: pd.DataFrame):
     columns = []
@@ -93,6 +98,6 @@ def dataset_preview(dataset_id: str, limit: int = 100):
     limit = max(1, min(limit, 500))
     return {
         "columns": [str(c) for c in frame.columns],
-        "rows": frame.head(limit).where(pd.notna(frame.head(limit)), None).to_dict(orient="records"),
+        "rows": records_for(frame, limit),
         "total_rows": int(frame.shape[0]),
     }

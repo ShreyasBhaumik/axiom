@@ -1,0 +1,144 @@
+.dataset-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 9px 10px;
+  border: 1px solid #293943;
+  border-radius: 6px;
+  background: #111a22;
+  color: #73bdc6;
+}
+
+.dataset-selector select,
+.module-controls select,
+.copilot textarea {
+  border: 1px solid #30414b;
+  border-radius: 5px;
+  background: #0c141a;
+  color: #dce6ea;
+  outline: none;
+}
+
+.dataset-selector select {
+  flex: 1;
+  height: 34px;
+  padding: 0 8px;
+}
+
+.dataset-selector button,
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #344853;
+  border-radius: 5px;
+  background: #18262f;
+  color: #acc8cf;
+  padding: 8px 10px;
+  font-size: 10px;
+}
+
+.module-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.module-controls select {
+  min-height: 34px;
+  padding: 0 8px;
+}
+
+.error-notice {
+  border-color: #70464a !important;
+  color: #e2a7a8;
+}
+
+.plan-list,
+.result-panel {
+  margin-top: 18px;
+  border-top: 1px solid #293943;
+  padding-top: 12px;
+}
+
+.plan-list div {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 9px 0;
+  border-bottom: 1px solid #202c35;
+  color: #aebdc4;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.plan-list b {
+  color: #72bdc5;
+  font: 9px "DM Mono";
+}
+
+.result-table {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.result-row,
+.metric-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid #293943;
+  border-radius: 5px;
+  background: #0d151c;
+  padding: 9px;
+  font-size: 9px;
+  color: #91a2ab;
+}
+
+.result-row b,
+.metric-result b {
+  min-width: 120px;
+  color: #dbe7eb;
+  font-size: 10px;
+}
+
+.metric-result strong {
+  width: 100%;
+  color: #79c7a4;
+  font-size: 10px;
+  margin-top: 3px;
+}
+
+.correlation-grid {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.correlation-row {
+  display: grid;
+  grid-template-columns: 100px repeat(auto-fit, minmax(54px, 1fr));
+  gap: 4px;
+  align-items: center;
+  min-width: 360px;
+}
+
+.correlation-row b {
+  color: #bcd0d5;
+  font-size: 9px;
+}
+
+.correlation-row span {
+  border-radius: 3px;
+  background: #173039;
+  color: #8fcbd1;
+  padding: 6px 4px;
+  text-align: center;
+  font: 9px "DM Mono";
+}

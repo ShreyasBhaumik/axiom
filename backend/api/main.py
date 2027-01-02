@@ -140,17 +140,12 @@ def profile_frame(frame: pd.DataFrame):
 
 @app.get("/api/datasets/{dataset_id}/profile")
 def dataset_profile(dataset_id: str):
-    frame = DATASETS.get(dataset_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
-    return profile_frame(frame)
+    return profile_frame(get_dataset(dataset_id))
 
 
 @app.get("/api/datasets/{dataset_id}/preview")
 def dataset_preview(dataset_id: str, limit: int = 100):
-    frame = DATASETS.get(dataset_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
+    frame = get_dataset(dataset_id)
     limit = max(1, min(limit, 500))
     return {
         "columns": [str(c) for c in frame.columns],

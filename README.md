@@ -5,8 +5,10 @@ AXIOM is a no-code-first scientific computing environment. The current prototype
 ## Architecture
 
 - **Frontend:** React 18 + Vite. Provides the workstation interface and dataset exploration.
-- **Backend:** FastAPI + pandas. Handles dataset ingestion, profiling and preview operations.
-- **Analytical foundation:** NumPy, SciPy, scikit-learn and Plotly are retained for the existing Python analysis prototype and future computation services.
+- **Backend:** FastAPI with a modular computation kernel.
+- **Persistence:** SQLite stores uploaded source files so datasets survive API restarts. Set `AXIOM_DB_PATH` to override the default database location.
+- **Computation engines:** A registry-driven engine interface currently exposes initial statistical operations; additional numerical, symbolic and machine-learning engines can implement the same contract.
+- **Analytical foundation:** NumPy, pandas, SciPy, scikit-learn and Plotly.
 
 The frontend communicates with the Python service through the `/api` route. Vite proxies these requests to `http://127.0.0.1:8000` during development.
 
@@ -36,6 +38,8 @@ Open port **5173** from the Codespaces Ports panel. The frontend sends API reque
 ## API endpoints
 
 - `GET /api/health` — service health check.
+- `GET /api/engines` — list registered computation engines and supported operations.
+- `POST /api/compute` — execute an operation through the computation kernel. Example body: `{"dataset_id":"<id>","engine":"statistics","operation":"correlation","parameters":{"columns":["x","y"],"method":"pearson"}}`.
 - `GET /api/datasets` — list uploaded datasets.
 - `POST /api/datasets` — upload a CSV or Excel dataset and receive a preview and profile.
 - `DELETE /api/datasets/{dataset_id}` — remove an uploaded dataset.
@@ -49,7 +53,8 @@ Open port **5173** from the Codespaces Ports panel. The frontend sends API reque
 
 ## Current limitations
 
-- Dataset storage is in memory and is cleared when the API restarts.
+- SQLite persistence currently stores uploaded file bytes locally; the default database is intended for single-instance development and MVP use, not concurrent multi-host production.
+- The kernel currently registers the statistics engine with `describe`, `correlation` and `welch_ttest` operations. Existing dedicated API endpoints remain available.
 - Authentication, multi-user project storage, workflow scheduling and deployment controls remain future production work.
 - Ask AXIOM uses a transparent local planning method rather than an external language model.
 - The existing Streamlit application remains available as the original AXIOM 0.1 prototype.
@@ -61,3 +66,22 @@ Open port **5173** from the Codespaces Ports panel. The frontend sends API reque
 3. Build executable workflows and numerical experiment services.
 4. Add model training and validation endpoints.
 5. Introduce optional, user-controlled AI assistance with transparent method selection and assumptions.
+
+
+## Backend kernel foundation
+
+The backend now has a small execution contract under `backend/core/kernel.py`:
+
+- `EngineRegistry` registers explicit, trusted computation engines.
+- `ComputationKernel` checks engine and operation availability before dispatch.
+- Each engine returns a common result envelope containing the engine, operation, result, warnings, metadata and execution timestamp.
+- `backend/engines/statistics.py` provides the initial statistics engine.
+- `backend/services/dataset_store.py` persists uploaded CSV/Excel bytes in SQLite and reloads them for existing API operations.
+
+Run the foundation tests from the repository root:
+
+```bash
+python -m unittest discover -s backend/tests -v
+```
+
+The SQLite database is created automatically at `backend/data/axiom.sqlite3` unless `AXIOM_DB_PATH` is set. Keep the database and uploaded research data out of public version control; do not commit customer datasets.

@@ -8,6 +8,13 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from scipy import stats
+from backend.core.kernel import (
+    ComputationContext,
+    EngineNotFoundError,
+    UnsupportedOperationError,
+)
+from backend.services.dataset_store import DatasetStore
+from backend.services.kernel_service import kernel, registry
 from sklearn.linear_model import LogisticRegression, LinearRegression
 from sklearn.metrics import (
     accuracy_score,
@@ -30,14 +37,48 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Prototype storage: datasets live in memory and are cleared when the API restarts.
-DATASETS: dict[str, pd.DataFrame] = {}
-DATASET_NAMES: dict[str, str] = {}
+# SQLite stores original upload bytes, allowing datasets to survive API restarts.
+dataset_store = DatasetStore()
 
 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "axiom-api", "version": "0.2.0"}
+
+class ComputeRequest(BaseModel):
+    dataset_id: str
+    engine: str
+    operation: str
+    parameters: dict = Field(default_factory=dict)
+
+
+@app.get("/api/engines")
+def list_computation_engines():
+    """List computation engines and the operations they currently expose."""
+    return {"engines": registry.describe()}
+
+
+@app.post("/api/compute")
+def execute_computation(request: ComputeRequest):
+    """Execute a validated operation through the AXIOM computation kernel."""
+    frame = get_dataset(request.dataset_id)
+    try:
+        result = kernel.execute(
+            engine_name=request.engine,
+            operation=request.operation,
+            data=frame,
+            parameters=request.parameters,
+            context=ComputationContext(
+                dataset_id=request.dataset_id,
+                request_id=str(uuid4()),
+            ),
+        )
+    except EngineNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (UnsupportedOperationError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return result.to_dict()
+
 
 
 @app.post("/api/datasets")
@@ -58,8 +99,7 @@ async def upload_dataset(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Could not read dataset: {exc}") from exc
 
     dataset_id = str(uuid4())
-    DATASETS[dataset_id] = frame
-    DATASET_NAMES[dataset_id] = name
+    dataset_store.save(dataset_id, name, suffix, content)
     return {
         "dataset_id": dataset_id,
         "name": name,
@@ -100,17 +140,12 @@ def profile_frame(frame: pd.DataFrame):
 
 @app.get("/api/datasets/{dataset_id}/profile")
 def dataset_profile(dataset_id: str):
-    frame = DATASETS.get(dataset_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
-    return profile_frame(frame)
+    return profile_frame(get_dataset(dataset_id))
 
 
 @app.get("/api/datasets/{dataset_id}/preview")
 def dataset_preview(dataset_id: str, limit: int = 100):
-    frame = DATASETS.get(dataset_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
+    frame = get_dataset(dataset_id)
     limit = max(1, min(limit, 500))
     return {
         "columns": [str(c) for c in frame.columns],
@@ -129,31 +164,39 @@ class WelchRequest(BaseModel):
     group: str
 @app.get("/api/datasets")
 def list_datasets():
-    return [
-        {
-            "dataset_id": dataset_id,
-            "name": DATASET_NAMES.get(dataset_id, "dataset"),
+    datasets = []
+    for item in dataset_store.list():
+        frame = get_dataset(item["dataset_id"])
+        datasets.append({
+            "dataset_id": item["dataset_id"],
+            "name": item["name"],
             "rows": int(frame.shape[0]),
             "columns": int(frame.shape[1]),
-        }
-        for dataset_id, frame in DATASETS.items()
-    ]
+            "created_at": item["created_at"],
+        })
+    return datasets
 
 
 @app.delete("/api/datasets/{dataset_id}")
 def delete_dataset(dataset_id: str):
-    if dataset_id not in DATASETS:
+    if not dataset_store.delete(dataset_id):
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    DATASETS.pop(dataset_id)
-    DATASET_NAMES.pop(dataset_id, None)
     return {"dataset_id": dataset_id, "deleted": True}
 
 
 def get_dataset(dataset_id: str) -> pd.DataFrame:
-    frame = DATASETS.get(dataset_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Import the dataset again.")
-    return frame
+    stored = dataset_store.get(dataset_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
+    try:
+        content = BytesIO(stored["content"])
+        if stored["file_type"] == "csv":
+            return pd.read_csv(content)
+        if stored["file_type"] in {"xlsx", "xls"}:
+            return pd.read_excel(content)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not reload dataset: {exc}") from exc
+    raise HTTPException(status_code=415, detail="Unsupported stored dataset type.")
 
 
 @app.get("/api/datasets/{dataset_id}/describe")
